@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HNipchecker — IP Checker</title>
+  <style>
+    body{font-family:sans-serif;background:#f6f8fb;color:#111;padding:28px;max-width:900px;margin:0 auto;}
+    .card{background:#fff;padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(20,30,60,0.08);margin-bottom:14px;}
+    h1{font-size:20px;margin:0 0 10px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px;}
+    .item{background:#f8fafc;padding:12px;border-radius:8px;}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#2563eb;color:#fff;cursor:pointer}
+    .muted{color:#556}
+    .row{display:flex;gap:8px;align-items:center}
+    pre{white-space:pre-wrap;word-break:break-word;margin:0}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div>
+        <h1>HNipchecker</h1>
+        <div class="muted">Check your Public IP and location/ISP info</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button id="refreshBtn">Refresh</button>
+        <button id="copyBtn">Copy IP</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <strong>Your IP:</strong> <span id="ipText">—</span>
+    </div>
+
+    <div class="grid" id="infoGrid" style="margin-top:12px"></div>
+
+    <div style="margin-top:12px" class="card">
+      <strong>Raw JSON:</strong>
+      <pre id="rawJson">—</pre>
+    </div>
+  </div>
+
+  <script>
+    const ipText = document.getElementById('ipText');
+    const infoGrid = document.getElementById('infoGrid');
+    const rawJson = document.getElementById('rawJson');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const copyBtn = document.getElementById('copyBtn');
+
+    async function fetchJson(url) {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function getIPandInfo() {
+      infoGrid.innerHTML = '';
+      rawJson.textContent = 'Loading...';
+      ipText.textContent = 'Loading...';
+
+      let ipResp = await fetchJson('https://api.ipify.org?format=json');
+      let ip = ipResp && ipResp.ip ? ipResp.ip : null;
+
+      if (!ip) {
+        let f = await fetchJson('https://ipinfo.io/json?token=');
+        if (f && f.ip) ip = f.ip;
+      }
+
+      ipText.textContent = ip || 'Not found';
+
+      let info = null;
+      const endpoints = [
+        ip ? `https://ipapi.co/${ip}/json/` : 'https://ipapi.co/json/',
+        ip ? `https://ipwhois.app/json/${ip}` : 'https://ipwhois.app/json/',
+        'https://ipinfo.io/json'
+      ];
+      for (let ep of endpoints) {
+        const j = await fetchJson(ep);
+        if (j && (j.ip || j.city || j.country)) {
+          info = j;
+          break;
+        }
+      }
+
+      if (!info) {
+        rawJson.textContent = 'Could not fetch details (maybe rate-limited).';
+        return;
+      }
+
+      rawJson.textContent = JSON.stringify(info, null, 2);
+
+      const map = {
+        'IP': info.ip || ip || '—',
+        'ISP / Org': info.org || info.orgName || info.isp || '—',
+        'City': info.city || '—',
+        'Region': info.region || info.regionName || '—',
+        'Country': info.country_name || info.country || info.countryCode || '—',
+        'Postal': info.postal || info.zip || '—',
+        'Latitude': (info.latitude || info.lat) || (info.loc ? info.loc.split(',')[0] : '—'),
+        'Longitude': (info.longitude || info.lon) || (info.loc ? info.loc.split(',')[1] : '—'),
+        'Timezone': info.timezone || '—'
+      };
+
+      for (const [k,v] of Object.entries(map)) {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<strong>${k}</strong><div style="margin-top:6px">${v}</div>`;
+        infoGrid.appendChild(div);
+      }
+    }
+
+    refreshBtn.onclick = getIPandInfo;
+    copyBtn.onclick = () => {
+      const text = ipText.textContent || '';
+      navigator.clipboard?.writeText(text).then(
+        ()=> alert('IP copied: ' + text),
+        ()=> alert('Could not copy')
+      );
+    };
+
+    getIPandInfo();
+  </script>
+</body>
+</html>
